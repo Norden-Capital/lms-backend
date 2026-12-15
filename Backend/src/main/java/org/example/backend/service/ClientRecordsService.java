@@ -31,6 +31,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -103,11 +104,35 @@ public class ClientRecordsService {
      * application's id.
      *
      * @param sort {@code field,direction}, a field from {@link #SORTABLE}
+     * @param start the first day (yyyy-MM-dd, Toronto), or null for no start. Added 2026-12-15.
+     * @param end   the last day, included, or null for no end
+     * @param province codes such as "ON,QC", and NONE for no province; null for all. Added 2026-12-15.
      */
     @Transactional(readOnly = true)
     public PageResponse<ApplicationDtos.Row> list(ApplicationStatus status, String brand, String channel,
-                                                  String search, int page, int size, String sort) {
+                                                  String search, int page, int size, String sort,
+                                                  String start, String end, String province) {
         if (!LISTS.contains(status)) throw ApiException.badRequest("There is no such list.");
+        Set<String> provinces = new HashSet<>();
+        boolean noProvince = false;
+        if (province != null && !province.isBlank()) {
+            for (String part : province.split(",")) {
+                String code = part.trim().toUpperCase(Locale.ROOT);
+                if (code.isEmpty()) continue;
+                if (Provinces.NONE.equals(code)) noProvince = true;
+                else if (Provinces.CODES.contains(code)) provinces.add(code);
+                else throw ApiException.badRequest("Choose a province like ON, or NONE.");
+            }
+        }
+        boolean withoutProvince = noProvince;
+        LocalDate first = day(start);
+        LocalDate last = day(end);
+        if (first != null && last != null && last.isBefore(first)) {
+            throw ApiException.badRequest("The end comes before the start.");
+        }
+        // Same day rule as the overview: from the first day's midnight to the day after the last, Toronto time.
+        Instant since = first == null ? null : first.atStartOfDay(zone).toInstant();
+        Instant until = last == null ? null : last.plusDays(1).atStartOfDay(zone).toInstant();
 
         Specification<LoanApplication> filter = (root, query, cb) -> {
             List<Predicate> where = new ArrayList<>();
@@ -125,12 +150,30 @@ public class ClientRecordsService {
                         cb.like(cb.lower(root.join("client", JoinType.INNER).get("email")), like, '\\'),
                         cb.like(cb.lower(root.get("publicId")), like, '\\')));
             }
+            if (since != null) where.add(cb.greaterThanOrEqualTo(root.get("createdAt"), since));
+            if (until != null) where.add(cb.lessThan(root.get("createdAt"), until));
+            if (!provinces.isEmpty() || withoutProvince) {
+                List<Predicate> any = new ArrayList<>();
+                if (!provinces.isEmpty()) any.add(root.get("province").in(provinces));
+                if (withoutProvince) any.add(cb.isNull(root.get("province")));
+                where.add(cb.or(any.toArray(Predicate[]::new)));
+            }
             return cb.and(where.toArray(Predicate[]::new));
         };
 
         PageRequest request = PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE), sortOf(sort));
         Page<LoanApplication> found = applications.findAll(filter, request);
         return PageResponse.from(found.map(this::row));
+    }
+
+    /** A day from the lists' {@code from} or {@code to}; null when not given. */
+    private static LocalDate day(String text) {
+        if (text == null || text.isBlank()) return null;
+        try {
+            return LocalDate.parse(text.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw ApiException.badRequest("Dates look like 2026-11-10.");
+        }
     }
 
     /** {@code field,direction} into a {@link Sort}; the newest first breaks ties, so pages never shuffle. */

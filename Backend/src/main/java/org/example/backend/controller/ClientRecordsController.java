@@ -29,15 +29,21 @@ public class ClientRecordsController {
     @GetMapping("/applications")
     @Operation(summary = "One list, newest first unless sorted",
                description = "`status` is LEAD, ABANDONED or FAILED. `search` looks at the email and the application's id. "
-                       + "`sort` is `field,direction`, the field one of id, email, brand, channel, amount, result or createdAt.")
+                       + "`sort` is `field,direction`, the field one of id, email, brand, channel, amount, result or createdAt. "
+                       + "`from` and `to` (yyyy-MM-dd, Toronto days, both included) keep only applications made on those days; "
+                       + "give one, both or neither. "
+                       + "`province` is one or more codes, comma-separated (ON,QC); NONE means no province saved.")
     public PageResponse<ApplicationDtos.Row> list(@RequestParam ApplicationStatus status,
                                                   @RequestParam(required = false) String brand,
                                                   @RequestParam(required = false) String channel,
                                                   @RequestParam(required = false) String search,
                                                   @RequestParam(defaultValue = "0") int page,
                                                   @RequestParam(defaultValue = "25") int size,
-                                                  @RequestParam(required = false) String sort) {
-        return records.list(status, brand, channel, search, page, size, sort);
+                                                  @RequestParam(required = false) String sort,
+                                                  @RequestParam(required = false) String from,
+                                                  @RequestParam(required = false) String to,
+                                                  @RequestParam(required = false) String province) {
+        return records.list(status, brand, channel, search, page, size, sort, from, to, province);
     }
 
     @GetMapping("/applications/overview")

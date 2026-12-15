@@ -61,6 +61,10 @@ public class LoanApplication {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String answers;
 
+    /** "ON", "QC"…: the one answer kept as plain text, so the lists can filter on it (V24). Null when unknown. */
+    @Column(length = 2)
+    private String province;
+
     @Column(name = "consent_at", nullable = false)
     private Instant consentAt;
 

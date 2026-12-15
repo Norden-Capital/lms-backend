@@ -150,6 +150,7 @@ public class ApplicationService {
             open.setClient(client);
             open.setRequestedAmount(form.requestedAmount());
             open.setLanguage(form.language());
+            open.setProvince(Provinces.of(form.province()));
             open.setAnswers(encrypt(stored));
             applications.saveAndFlush(open);
             // Every save counts as a try, with this visit's own channel.

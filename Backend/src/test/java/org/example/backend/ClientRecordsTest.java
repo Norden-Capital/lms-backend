@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -41,6 +42,8 @@ class ClientRecordsTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired BrandRepository brands;
+    @Autowired JdbcTemplate db;
+    @Autowired org.example.backend.service.ProvinceBackfill backfill;
 
     private final String run = UUID.randomUUID().toString().substring(0, 8);
 
@@ -348,6 +351,84 @@ class ClientRecordsTest {
 
         assertThat(read("/api/applications/overview?brand=" + brand).path("leads").asInt()).isZero();
         assertThat(read("/api/applications/overview?includeTest=true&brand=" + brand).path("leads").asInt()).isPositive();
+    }
+
+    @Test
+    void aListCanBeCutToTorontoDays() throws Exception {
+        String lateOnTheTenth = email("sold");
+        String earlyOnTheTwelfth = email("sold");
+        // Toronto is UTC-4 in March 2026: 23:30 on the 10th is 03:30Z on the 11th.
+        db.update("UPDATE loan_applications SET created_at = '2026-03-11T03:30:00Z' WHERE step_token = ?",
+                stepOne("recordsone.ca", lateOnTheTenth));
+        db.update("UPDATE loan_applications SET created_at = '2026-03-12T04:30:00Z' WHERE step_token = ?",
+                stepOne("recordsone.ca", earlyOnTheTwelfth));
+        String list = "/api/applications?status=ABANDONED&size=100&search=-" + run + "-";
+
+        assertThat(emails(read(list + "&from=2026-03-10&to=2026-03-10"))).contains(lateOnTheTenth).doesNotContain(earlyOnTheTwelfth);
+        assertThat(emails(read(list + "&from=2026-03-11&to=2026-03-11"))).doesNotContain(lateOnTheTenth, earlyOnTheTwelfth);
+        assertThat(emails(read(list + "&from=2026-03-12&to=2026-03-12"))).contains(earlyOnTheTwelfth).doesNotContain(lateOnTheTenth);
+        // Open-ended, and no dates at all.
+        assertThat(emails(read(list + "&from=2026-03-11"))).contains(earlyOnTheTwelfth).doesNotContain(lateOnTheTenth);
+        assertThat(emails(read(list + "&to=2026-03-11"))).contains(lateOnTheTenth).doesNotContain(earlyOnTheTwelfth);
+        assertThat(emails(read(list))).contains(lateOnTheTenth, earlyOnTheTwelfth);
+    }
+
+    private static java.util.List<String> emails(JsonNode page) {
+        java.util.List<String> found = new java.util.ArrayList<>();
+        page.path("content").forEach(row -> found.add(row.path("email").asString()));
+        return found;
+    }
+
+    @Test
+    void stepOneSavesTheProvinceAsPlainText() throws Exception {
+        String token = stepOne("recordsone.ca", email("sold"));
+        assertThat(db.queryForObject("SELECT province FROM loan_applications WHERE step_token = ?", String.class, token))
+                .isEqualTo("QC");
+    }
+
+    @Test
+    void aListCanBeCutToProvincesOrNoProvince() throws Exception {
+        String quebec = email("sold");
+        String ontario = email("sold");
+        String none = email("sold");
+        stepOne("recordsone.ca", quebec);
+        db.update("UPDATE loan_applications SET province = 'ON' WHERE step_token = ?", stepOne("recordsone.ca", ontario));
+        db.update("UPDATE loan_applications SET province = NULL WHERE step_token = ?", stepOne("recordsone.ca", none));
+        String list = "/api/applications?status=ABANDONED&size=100&search=-" + run + "-";
+
+        assertThat(emails(read(list + "&province=QC"))).contains(quebec).doesNotContain(ontario, none);
+        assertThat(emails(read(list + "&province=on,qc"))).contains(quebec, ontario).doesNotContain(none);
+        assertThat(emails(read(list + "&province=NONE"))).contains(none).doesNotContain(quebec, ontario);
+        assertThat(emails(read(list + "&province=ON,NONE"))).contains(ontario, none).doesNotContain(quebec);
+        assertThat(emails(read(list))).contains(quebec, ontario, none);
+        mvc.perform(get(list + "&province=XX").with(staff("CUSTOMER:READ"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void oldRowsGetTheirProvinceFromTheEncryptedAnswers() throws Exception {
+        String token = stepOne("recordsone.ca", email("sold"));
+        db.update("UPDATE loan_applications SET province = NULL WHERE step_token = ?", token);
+        String broken = stepOne("recordsone.ca", email("sold"));
+        db.update("UPDATE loan_applications SET province = NULL, answers = 'not-encrypted' WHERE step_token = ?", broken);
+
+        int[] result = backfill.fill();
+
+        assertThat(result[0]).isGreaterThanOrEqualTo(1);
+        assertThat(db.queryForObject("SELECT province FROM loan_applications WHERE step_token = ?", String.class, token))
+                .isEqualTo("QC");
+        // One that can't be read stays "no province", and a second run changes nothing.
+        assertThat(db.queryForObject("SELECT province FROM loan_applications WHERE step_token = ?", String.class, broken)).isNull();
+        assertThat(backfill.fill()[0]).isZero();
+        // Not left behind for the other tests' lists.
+        db.update("DELETE FROM form_steps WHERE application_id = (SELECT id FROM loan_applications WHERE step_token = ?)", broken);
+        db.update("DELETE FROM loan_applications WHERE step_token = ?", broken);
+    }
+
+    @Test
+    void badListDatesAreRefused() throws Exception {
+        mvc.perform(get("/api/applications?status=LEAD&from=12-03-2026").with(staff("CUSTOMER:READ"))).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/applications?status=LEAD&to=2026-02-30").with(staff("CUSTOMER:READ"))).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/applications?status=LEAD&from=2026-03-12&to=2026-03-10").with(staff("CUSTOMER:READ"))).andExpect(status().isBadRequest());
     }
 
     @Test
