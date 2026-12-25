@@ -477,6 +477,81 @@ class ApplyFlowTest {
         assertThat(statusOf(token)).isEqualTo("LEAD");
     }
 
+    /** LeadScout's minimums after trimming (422s on live, 2026-12-25): last name 2, city 3. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "lastName | A     | Enter at least 2 letters.",
+            "lastName | ' B ' | Enter at least 2 letters.",
+            "city     | Ab    | Enter at least 3 letters.",
+            "city     | ' Ab '| Enter at least 3 letters.",
+    })
+    void tooShortAnswersAreRefusedWithTheFormsMessage(String field, String value, String message) throws Exception {
+        Map<String, Object> form = ApplyTestSupport.stepOne(HOST, email("sold"));
+        form.put(field, value);
+        String body = postStepOne(form).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(body).path("fieldErrors").path(field).asString()).isEqualTo(message);
+    }
+
+    /** The form's stricter email rule (owner, 2026-12-25): the ending is 2+ letters, any case, trimmed. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "jane@gmail.com          | true",
+            "JANE@GMAIL.COM          | true",
+            "' jane@gmail.com '      | true",
+            "jane@xn--80ak6aa92e.com | true",
+            "jane@site.xn--p1ai      | true",
+            "jane@gmail.com123       | false",
+            "jane@gmail.c            | false",
+            "jane@gmail              | false",
+            "jane@gmail.c0m          | false",
+            "jane gmail.com          | false",
+    })
+    void emailsFollowTheFormsRule(String address, boolean allowed) throws Exception {
+        Map<String, Object> form = ApplyTestSupport.stepOne(HOST, address);
+        if (allowed) {
+            postStepOne(form).andExpect(status().isOk());
+        } else {
+            String body = postStepOne(form).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+            assertThat(json.readTree(body).path("fieldErrors").path("email").asString()).isEqualTo("Enter a valid email.");
+        }
+    }
+
+    @Test
+    void justLongEnoughAnswersPass() throws Exception {
+        Map<String, Object> form = ApplyTestSupport.stepOne(HOST, email("sold"));
+        form.put("lastName", " Li ");
+        form.put("city", "Ayr");
+        postStepOne(form).andExpect(status().isOk());
+    }
+
+    @Test
+    void aJobTitleNeedsThreeLetters() throws Exception {
+        String token = startApplication(email("sold"));
+        Map<String, Object> worker = ApplyTestSupport.stepTwo();
+        worker.put("incomeType", "full_time");
+        worker.put("employerName", "Acme");
+        worker.put("employedMonths", 12);
+        worker.put("payFrequency", "BIWEEKLY");
+        worker.put("payDate1", "2026-12-01");
+
+        worker.put("jobTitle", " IT ");
+        String body = postStepTwo(token, worker).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(body).path("fieldErrors").path("jobTitle").asString()).isEqualTo("Enter at least 3 letters.");
+        assertThat(sendsOf(token)).isZero();
+
+        worker.put("jobTitle", "CEO");
+        postStepTwo(token, worker).andExpect(status().isOk());
+        assertThat(statusOf(token)).isEqualTo("LEAD");
+    }
+
+    @Test
+    void aJobTitleIsNotNeededWhenNotWorking() throws Exception {
+        String token = startApplication(email("sold"));
+        Map<String, Object> retired = ApplyTestSupport.stepTwo();
+        retired.put("jobTitle", "");
+        postStepTwo(token, retired).andExpect(status().isOk());
+    }
+
     @Test
     void oneAddressCanApplyAsOftenAsItWants() throws Exception {
         Map<String, Object> bad = ApplyTestSupport.stepOne(HOST, "not-an-email");

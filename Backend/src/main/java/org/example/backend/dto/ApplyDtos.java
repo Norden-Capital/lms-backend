@@ -1,7 +1,6 @@
 package org.example.backend.dto;
 
 import jakarta.validation.constraints.AssertTrue;
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -37,6 +36,21 @@ public final class ApplyDtos {
     }
 
     /**
+     * LeadScout refuses (422) a last name under 2 characters and a city or job title
+     * under 3, after trimming (live, 2026-12-25). Blank passes here: @NotBlank, or the
+     * job check, gives that message instead.
+     */
+    static final String AT_LEAST_2 = "\\s*|\\s*\\S.*\\S\\s*";
+    static final String AT_LEAST_3 = "\\s*|\\s*\\S.+\\S\\s*";
+
+    /**
+     * The form's own email rule (owner, 2026-12-25), after trimming, any case: the
+     * ending is 2+ letters or an xn-- name, so "gmail.com123" and "gmail.c" are refused
+     * here instead of by LeadScout.
+     */
+    static final String EMAIL = "(?i)\\s*[^\\s@]+@[^\\s@]+\\.(?:[a-z]{2,}|xn--[a-z0-9-]+)\\s*";
+
+    /**
      * Step 1. {@code stepToken} is there when the person came back with Previous
      * and pressed Next again: the same application is updated.
      */
@@ -50,13 +64,15 @@ public final class ApplyDtos {
             @NotNull @Min(value = 300, message = "Choose an amount from $300 to $3,000.")
             @Max(value = 3000, message = "Choose an amount from $300 to $3,000.") Integer requestedAmount,
             @NotBlank(message = "Enter your first name.") @Size(max = 80) String firstName,
-            @NotBlank(message = "Enter your last name.") @Size(max = 80) String lastName,
-            @NotBlank(message = "Enter a valid email.") @Email(regexp = "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", message = "Enter a valid email.") @Size(max = 254) String email,
+            @NotBlank(message = "Enter your last name.") @Size(max = 80)
+            @Pattern(regexp = AT_LEAST_2, message = "Enter at least 2 letters.") String lastName,
+            @NotBlank(message = "Enter a valid email.") @Pattern(regexp = EMAIL, message = "Enter a valid email.") @Size(max = 254) String email,
             @NotNull(message = "Enter a valid phone number.")
             @Pattern(regexp = "\\(\\d{3}\\) \\d{3}-\\d{4}", message = "Enter a valid phone number.") String phone,
             @NotNull(message = "You must be 18 or older.") LocalDate birthDate,
             @NotBlank(message = "Enter your address.") @Size(max = 200) String address,
-            @NotBlank(message = "Enter your city.") @Size(max = 100) String city,
+            @NotBlank(message = "Enter your city.") @Size(max = 100)
+            @Pattern(regexp = AT_LEAST_3, message = "Enter at least 3 letters.") String city,
             @NotNull(message = "Choose one.")
             @Pattern(regexp = "AB|BC|MB|NB|NL|NS|ON|PE|QC|SK|NT|NU|YT", message = "Choose one.") String province,
             @NotNull(message = "Enter a valid postal code.")
@@ -113,7 +129,7 @@ public final class ApplyDtos {
             @NotNull(message = "Choose one.")
             @Pattern(regexp = "inBankruptcy|inDMP|inConsumerProposal|none", message = "Choose one.") String financialSituation,
             @NotNull(message = "Enter an amount (0 if none).") @Min(0) @Max(100_000_000) Integer unsecuredDebtAmount,
-            @Size(max = 120) String jobTitle,
+            @Size(max = 120) @Pattern(regexp = AT_LEAST_3, message = "Enter at least 3 letters.") String jobTitle,
             @Size(max = 120) String employerName,
             Integer employedMonths,
             @Pattern(regexp = "WEEKLY|BIWEEKLY|TWICEMONTHLY|MONTHLY", message = "Choose one.") String payFrequency,
