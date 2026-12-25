@@ -186,6 +186,8 @@ class ApplyFlowTest {
             "existslink, LEAD, GO_TO_LINK,     1",
             // Owner, 2026-11-27: IBV_PRE_START is a lead with a link, like SOLD.
             "ibv,     LEAD,   GO_TO_LINK,      1",
+            // Owner, 2026-12-25: IBV_START too.
+            "ibvstart, LEAD,  GO_TO_LINK,      1",
             "error,   FAILED, TRY_LATER,       2",
             "empty,   FAILED, TRY_LATER,       2",
             "down,    FAILED, TRY_LATER,       2",
@@ -221,6 +223,18 @@ class ApplyFlowTest {
         assertThat(statusOf(token)).isEqualTo("LEAD");
         assertThat(db.queryForObject("SELECT leadscout_status FROM loan_applications WHERE step_token = ?", String.class, token))
                 .isEqualTo("IBV_PRE_START");
+    }
+
+    @Test
+    void ibvStartKeepsLeadScoutsOwnWord() throws Exception {
+        String token = startApplication(email("ibvstart"));
+
+        JsonNode result = finish(token);
+
+        assertThat(result.path("outcome").asString()).isEqualTo("GO_TO_LINK");
+        assertThat(statusOf(token)).isEqualTo("LEAD");
+        assertThat(db.queryForObject("SELECT leadscout_status FROM loan_applications WHERE step_token = ?", String.class, token))
+                .isEqualTo("IBV_START");
     }
 
     @Test

@@ -112,6 +112,20 @@ class LeadScoutClientTest {
     }
 
     @Test
+    void ibvStartIsUnderstood() {
+        answerCode = 201;
+        answer = "{\"redirectUrl\":\"https://app.leadscout.ca/l/def\",\"status\":\"IBV_START\"}";
+        LeadScoutClient client = client("live", "my-key", 5);
+
+        LeadScoutClient.Answer result = client.send(body(client), 1);
+
+        assertThat(result.status()).isEqualTo("IBV_START");
+        assertThat(result.redirectUrl()).isEqualTo("https://app.leadscout.ca/l/def");
+        assertThat(result.problem()).isNull();
+        assertThat(result.tryAgain()).isFalse();
+    }
+
+    @Test
     void debtIsSentAsOneOfLeadScoutsAmounts() {
         LeadScoutClient client = client("test", "my-key", 5);
         Map<String, Object> data = data();

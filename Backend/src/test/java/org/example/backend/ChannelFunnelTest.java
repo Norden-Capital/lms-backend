@@ -186,10 +186,11 @@ class ChannelFunnelTest {
     @Test
     void ibvPreStartCountsAsGotTheLink() throws Exception {
         String domain = newBrand();
-        stepTwo(stepOne(domain, email("ibv"), "email", null)); // IBV_PRE_START + link: a lead, sent to it
+        stepTwo(stepOne(domain, email("ibv"), "email", null));      // IBV_PRE_START + link: a lead, sent to it
+        stepTwo(stepOne(domain, email("ibvstart"), "email", null)); // IBV_START + link: the same (2026-12-25)
 
-        assertThat(steps(line(funnel(domain), "email"))).containsExactly(1, 1, 1, 1);
-        assertThat(steps(line(funnel(domain, "tries"), "email")).get(3)).isEqualTo(1);
+        assertThat(steps(line(funnel(domain), "email"))).containsExactly(2, 2, 2, 2);
+        assertThat(steps(line(funnel(domain, "tries"), "email")).get(3)).isEqualTo(2);
     }
 
     @Test
